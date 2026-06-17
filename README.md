@@ -1,5 +1,164 @@
 # ByteTrack
 
+## 本项目文件说明（复现整理版）
+
+本仓库是在原始 ByteTrack 代码基础上进行论文复现与补充实验的工作目录。原始 ByteTrack 的安装、训练、推理和模型说明仍保留在本 README 后半部分；本节放在最前面，用于说明当前项目中各类代码、配置、数据、权重和实验结果文件的用途。
+
+本次整理只补充文档索引，不移动、不删除已有代码、数据集、权重或实验结果。后续复现实验建议优先按照本节的路径查找文件，再参考下面的官方 README 说明。
+
+### 1. 快速入口
+
+| 路径 | 类型 | 说明 |
+|---|---|---|
+| `README.md` | 文档 | 当前文件。顶部为本复现项目文件说明，后半部分为原始 ByteTrack 官方说明。 |
+| `tools/track.py` | 跟踪入口 | ByteTrack 主评估脚本；MOT17/MOT20 val-half、本地 tracking 指标主要由该脚本产生。 |
+| `tools/train.py` | 训练入口 | YOLOX/ByteTrack detector 训练入口。 |
+| `exps/example/mot/` | 实验配置 | MOT17、MOT20、YOLOX-X/S 等训练和验证配置集中放在这里。 |
+| `yolox/tracker/byte_tracker.py` | 核心算法 | ByteTrack 二阶段关联逻辑的核心实现。 |
+| `yolox/` | 主代码包 | YOLOX 模型、数据集、训练、评估、tracker 和工具函数实现。 |
+| `datasets/` | 数据目录 | MOT17、MOT20、CrowdHuman、Cityscapes、ETHZ 及混合 COCO annotation。 |
+| `pretrained/` | 预训练权重 | 官方 ByteTrack / ReID / YOLOX 预训练权重存放目录。 |
+| `YOLOX_outputs/` | 实验输出 | 训练 checkpoint、tracking 结果、评估日志、MOT20 横向验证日志等。 |
+| `reports/figures/` | 报告图片 | threshold ablation、low-score 分析、定性可视化示例图。 |
+| `YOLO11_outputs/` | 扩展实验 | YOLO11 + ByteTrack 单序列扩展实验输出。 |
+
+如工作区中存在 `bytetrack_reproduction_report.md`、`bytetrack_reproduction_log.md` 或 `bytetrack_conversation_handoff_*.md`，它们分别对应复现实验报告、连续实验日志和对话交接记录；这些文件属于复现过程文档，优先用于查阅已完成实验的结论与命令。
+
+### 2. 核心算法代码
+
+| 路径 | 说明 |
+|---|---|
+| `yolox/tracker/byte_tracker.py` | ByteTrack 主 tracker。核心逻辑包括高分检测框第一次关联、低分检测框第二次关联、lost/removed track 管理、track 激活与更新。 |
+| `yolox/tracker/basetrack.py` | track 基类和状态定义，例如 `Tracked`、`Lost`、`Removed` 等生命周期状态。 |
+| `yolox/tracker/kalman_filter.py` | ByteTrack 运动模型使用的 Kalman Filter。 |
+| `yolox/tracker/matching.py` | IoU 距离、线性分配、融合检测分数等匹配函数。 |
+| `yolox/sort_tracker/sort.py` | SORT baseline 实现，用于无 ReID 的对照实验。 |
+| `yolox/deepsort_tracker/` | DeepSORT baseline 相关代码，包括 ReID 网络、检测封装、Kalman Filter 和匹配逻辑。 |
+| `yolox/motdt_tracker/` | MOTDT baseline 相关代码，包括 ReID 模型、关联和 track 管理。 |
+| `yolox/tracking_utils/` | MOT 格式读写、计时器、评估辅助函数等 tracking 工具。 |
+
+### 3. YOLOX 模型、训练与评估代码
+
+| 路径 | 说明 |
+|---|---|
+| `yolox/models/` | YOLOX backbone、FPN、head、loss 和整体模型定义。 |
+| `yolox/data/` | 数据增强、dataloader、sampler、MOTDataset、COCO/MOT 数据读取逻辑。 |
+| `yolox/evaluators/` | COCO AP 和 MOT 评估封装。tracking 结果中的 AP、AP50、AP75 等来自这里。 |
+| `yolox/core/` | 训练主循环、分布式启动、trainer 等核心训练流程。 |
+| `yolox/exp/` | 实验配置基类和配置加载逻辑。 |
+| `yolox/utils/` | checkpoint、可视化、box 处理、日志、分布式同步、学习率调度等通用工具。 |
+| `yolox/layers/` | YOLOX 自定义 layer 和 fast COCO eval C++/CUDA 扩展。 |
+
+### 4. 复现实验配置文件
+
+`exps/example/mot/` 是本项目最重要的配置目录。训练、验证、MOT20 横向比较都通过这些 Exp 文件指定数据集、模型尺寸、输入尺寸、测试尺寸和 annotation。
+
+| 配置文件 | 用途 |
+|---|---|
+| `yolox_x_ablation.py` | MOT17 half-train + CrowdHuman ablation 配置；用于论文核心 ablation、threshold scan、low-score、ReID/SORT 对比。 |
+| `yolox_x_mix_det.py` | YOLOX-X full / mix-det 训练配置；训练数据为 MOT17 + CrowdHuman + Cityperson + ETHZ 混合数据。 |
+| `yolox_x_mix_det_val.py` | 本复现新增/使用的 YOLOX-X MOT17 val-half 验证配置，用于官方 X 权重和本地 full/latest 权重本地验证。 |
+| `yolox_x_mix_mot20_ch.py` | 官方 MOT20 X 配置，训练包含 MOT20；只适合作为 MOT20 域内模型或参考上界。 |
+| `yolox_x_mix_mot20_ch_val.py` | 本复现新增/使用的 YOLOX-X MOT20 val-half 横向验证配置。用于无法做 MOTChallenge 官网验证时比较 full X 权重。 |
+| `yolox_s_mix_det.py` | YOLOX-S mix-det 训练配置；本地 S best 权重来自该配置。 |
+| `yolox_s_mix_det_val.py` | 本复现新增/使用的 YOLOX-S MOT17 val-half 补充验证配置。 |
+| `yolox_s_mix_mot20_ch_val.py` | 本复现新增/使用的 YOLOX-S MOT20 val-half 横向验证配置。当前 full/S 横向比较主口径使用该配置和 X 的 MOT20 val 配置。 |
+| `yolox_l_mix_det.py`, `yolox_m_mix_det.py`, `yolox_tiny_mix_det.py`, `yolox_nano_mix_det.py` | 其他模型尺寸的 mix-det 配置；当前复现重点不在这些模型。 |
+| `yolox_x_ch.py`, `yolox_x_mot17_half.py` | CrowdHuman 或 MOT17 half 相关基础配置。 |
+
+当前无法依赖 MOTChallenge 官网 test 评测时，建议统一使用 MOT20 val-half 做横向比较：YOLOX-X 使用 `yolox_x_mix_mot20_ch_val.py`，YOLOX-S 使用 `yolox_s_mix_mot20_ch_val.py`。MOT20 未进入当前 MOT17 full / ablation / S mix-det 训练集，因此该口径适合比较跨数据集泛化能力。
+
+### 5. 命令行脚本说明
+
+| 脚本 | 说明 |
+|---|---|
+| `tools/track.py` | ByteTrack 主 tracking / validation 脚本。常用参数包括 `-f` 配置文件、`-c` checkpoint、`-b 1`、`--fp16`、`--fuse`、`--track_thresh`、`--match_thresh`、`--mot20`。 |
+| `tools/track_sort.py` | SORT baseline tracking 脚本。 |
+| `tools/track_deepsort.py` | DeepSORT + ReID baseline tracking 脚本。 |
+| `tools/track_motdt.py` | MOTDT + ReID baseline tracking 脚本。 |
+| `tools/train.py` | 训练入口。训练 full、ablation、S 模型时通过 `-f exps/example/mot/*.py` 指定配置。 |
+| `tools/analyze_low_score_dets.py` | 本复现新增/使用的低分检测框分析脚本，用于统计 `0.1 <= score < 0.6` 区间内可匹配 GT 的比例。 |
+| `tools/eval_yolo11_mot17_seq.py` | 本复现新增/使用的 YOLO11 + ByteTrack 单序列扩展评估脚本。 |
+| `tools/convert_mot17_to_coco.py`, `tools/convert_mot20_to_coco.py` | 将 MOT17/MOT20 转为 COCO annotation。 |
+| `tools/convert_crowdhuman_to_coco.py`, `tools/convert_cityperson_to_coco.py`, `tools/convert_ethz_to_coco.py` | 将 CrowdHuman、Cityperson、ETHZ 转为 COCO annotation。 |
+| `tools/mix_data_ablation.py` | 生成 ablation 训练所需的混合数据 annotation。 |
+| `tools/mix_data_test_mot17.py` | 生成 MOT17 full / mix-det 训练所需的混合数据 annotation。 |
+| `tools/mix_data_test_mot20.py` | 生成 MOT20 训练所需的混合数据 annotation。 |
+| `tools/demo_track.py` | 视频或图片 demo tracking。 |
+| `tools/txt2video.py`, `tools/convert_video.py` | tracking 结果可视化和视频转换辅助脚本。 |
+| `tools/interpolation.py` | MOT 结果插值后处理脚本。 |
+| `tools/mota.py` | MOT 指标计算相关脚本。 |
+| `tools/export_onnx.py`, `tools/trt.py` | 模型导出 ONNX / TensorRT 相关脚本。 |
+
+### 6. 数据目录说明
+
+| 目录 | 说明 |
+|---|---|
+| `datasets/mot/` | MOT17 数据及 COCO annotation，包含 `annotations/train.json`、`train_half.json`、`val_half.json`、`test.json`。 |
+| `datasets/MOT20/` | MOT20 数据及 COCO annotation，当前横向比较使用 `annotations/val_half.json` 和 train split 的 `gt_val_half.txt`。 |
+| `datasets/crowdhuman/` | CrowdHuman 数据和 COCO annotation。 |
+| `datasets/Cityscapes/` | Cityperson / Cityscapes 相关训练数据。 |
+| `datasets/ETHZ/` | ETHZ 训练数据。 |
+| `datasets/mix_mot_ch/` | ablation 训练混合数据，主要用于 `yolox_x_ablation.py`。 |
+| `datasets/mix_det/` | MOT17 full / mix-det 与 YOLOX-S mix-det 使用的混合训练数据。当前检查显示其中不包含 MOT20。 |
+| `datasets/mix_mot20_ch/` | MOT20 专用训练混合数据，包含 MOT20；只用于 MOT20 专用模型，不用于公平泛化对比。 |
+
+### 7. 权重与输出目录说明
+
+| 路径 | 说明 |
+|---|---|
+| `pretrained/` | 官方预训练权重目录，例如 `bytetrack_x_mot17.pth.tar`、`bytetrack_s_mot17.pth.tar`、`bytetrack_x_mot20.tar`、DeepSORT/MOTDT ReID 权重等。 |
+| `YOLOX_outputs/yolox_x_ablation/` | YOLOX-X ablation 训练输出、checkpoint、原始日志和部分历史 tracking 结果。 |
+| `YOLOX_outputs/yolox_x_ablation/reid_best_logs/` | BYTE、SORT、DeepSORT、MOTDT 在同一 ablation best detector 上的对比日志。 |
+| `YOLOX_outputs/yolox_x_ablation/threshold_logs/` | threshold ablation 日志。 |
+| `YOLOX_outputs/yolox_x_ablation/no_low_logs/` | 禁用低分框二次关联的对比日志。 |
+| `YOLOX_outputs/yolox_x_mix_det/` | YOLOX-X full / mix-det 本地训练输出。当前存在 `latest_ckpt.pth.tar`，本地 `best_ckpt.pth.tar` 在当前目录中未找到。 |
+| `YOLOX_outputs/yolox_x_mix_det_val/` | YOLOX-X MOT17 val-half 本地验证输出。 |
+| `YOLOX_outputs/mot20_val_compare_logs/` | YOLOX-X MOT20 val-half 横向比较日志，包括 official MOT17 X、local full/latest、official MOT20 X。 |
+| `YOLOX_outputs/yolox_s_mix_det/` | YOLOX-S mix-det 本地训练输出，包含本地 S `best_ckpt.pth.tar`。 |
+| `YOLOX_outputs/yolox_s_mix_det_val/` | YOLOX-S MOT17 val-half 补充验证日志。 |
+| `YOLOX_outputs/yolox_s_mot20_val_compare_logs/` | YOLOX-S MOT20 val-half 横向比较日志，包括 official S 和 local S best。 |
+| `YOLO11_outputs/` | YOLO11 + ByteTrack 扩展实验输出。 |
+
+### 8. 报告与图像文件
+
+| 路径 | 说明 |
+|---|---|
+| `reports/figures/threshold_ablation_mot17_halfval.png` / `.svg` | `track_thresh` 扫描实验图。 |
+| `reports/figures/low_score_detection_analysis.png` / `.svg` | 低分检测框 TP/FP 分析图。 |
+| `reports/figures/mot17_09_ablation_frame260.jpg` | MOT17-09 ablation 定性示例帧。 |
+| `reports/figures/mot17_14_full_frame375.jpg` | MOT17-14 full test 定性示例帧。 |
+| `assets/` | 原始 ByteTrack README 使用的官方图片和 GIF。 |
+| `videos/` | demo 视频素材。 |
+
+### 9. 部署、教程和构建目录
+
+| 路径 | 说明 |
+|---|---|
+| `deploy/ONNXRuntime/` | ONNXRuntime 部署示例。 |
+| `deploy/TensorRT/` | TensorRT C++ / Python 部署示例。 |
+| `deploy/DeepStream/` | NVIDIA DeepStream 部署示例。 |
+| `deploy/ncnn/` | ncnn 部署示例。 |
+| `tutorials/` | ByteTrack 迁移到 CenterTrack、FairMOT、JDE、MOTR、QDTrack、TransTrack 等 tracker 的教程代码。 |
+| `build/`, `yolox.egg-info/` | 本地 `setup.py develop` 或扩展编译生成文件，一般不需要手动修改。 |
+| `.vscode/` | 本地 IDE 配置。 |
+
+### 10. 当前复现评判口径
+
+当前无法依赖 MOTChallenge 官网 test 验证，因此本项目使用 MOT20 val-half 作为 MOT17 full 与 YOLOX-S 的主要横向比较口径。公平比较只包含训练未使用 MOT20 的权重：
+
+| 模型 | 权重 | MOT20 val-half 角色 |
+|---|---|---|
+| Official MOT17 X | `pretrained/bytetrack_x_mot17.pth.tar` | full X 官方权重泛化验证。 |
+| Local full/latest X | `YOLOX_outputs/yolox_x_mix_det/latest_ckpt.pth.tar` | 本地 full/latest 权重泛化验证。 |
+| Official MOT17 S | `pretrained/bytetrack_s_mot17.pth.tar` | S 官方权重泛化验证。 |
+| Local S best | `YOLOX_outputs/yolox_s_mix_det/best_ckpt.pth.tar` | 本地 S best 权重泛化验证。 |
+| Official MOT20 X | `pretrained/bytetrack_x_mot20.tar` | 训练包含 MOT20，只作为 MOT20 域内参考上界。 |
+
+复现 tracking 测试阶段统一使用 `-b 1`，不使用 `-o/--occupy`，避免预占显存。
+
+---
+
 [![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/bytetrack-multi-object-tracking-by-1/multi-object-tracking-on-mot17)](https://paperswithcode.com/sota/multi-object-tracking-on-mot17?p=bytetrack-multi-object-tracking-by-1)
 
 [![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/bytetrack-multi-object-tracking-by-1/multi-object-tracking-on-mot20-1)](https://paperswithcode.com/sota/multi-object-tracking-on-mot20-1?p=bytetrack-multi-object-tracking-by-1)
@@ -15,15 +174,19 @@
 > *[arXiv 2110.06864](https://arxiv.org/abs/2110.06864)*
 
 ## Demo Links
-| Google Colab demo | Huggingface Demo | Original Paper: ByteTrack |
-|:-:|:-:|:-:|
-|[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1bDilg4cmXFa8HCKHbsZ_p16p0vrhLyu0?usp=sharing)|[![Hugging Face Spaces](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-blue)](https://huggingface.co/spaces/akhaliq/bytetrack)|[arXiv 2110.06864](https://arxiv.org/abs/2110.06864)|
+| Google Colab Demo | Huggingface Demo |                  YouTube Tutorial                   | Original Paper: ByteTrack |
+|:-----------------:|:----------------:|:---------------------------------------------------:|:-------------------------:|
+|[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1bDilg4cmXFa8HCKHbsZ_p16p0vrhLyu0?usp=sharing)|[![Hugging Face Spaces](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-blue)](https://huggingface.co/spaces/akhaliq/bytetrack)|[![YouTube](https://badges.aleen42.com/src/youtube.svg)](https://youtu.be/QCG8QMhga9k)|[arXiv 2110.06864](https://arxiv.org/abs/2110.06864) |
 * Integrated to [Huggingface Spaces](https://huggingface.co/spaces) with [Gradio](https://github.com/gradio-app/gradio).
 
 
 ## Abstract
 Multi-object tracking (MOT) aims at estimating bounding boxes and identities of objects in videos. Most methods obtain identities by associating detection boxes whose scores are higher than a threshold. The objects with low detection scores, e.g. occluded objects, are simply thrown away, which brings non-negligible true object missing and fragmented trajectories. To solve this problem, we present a simple, effective and generic association method, tracking by associating every detection box instead of only the high score ones. For the low score detection boxes, we utilize their similarities with tracklets to recover true objects and filter out the background detections. When applied to 9 different state-of-the-art trackers, our method achieves consistent improvement on IDF1 scores ranging from 1 to 10 points. To put forwards the state-of-the-art performance of MOT, we design a simple and strong tracker, named ByteTrack. For the first time, we achieve 80.3 MOTA, 77.3 IDF1 and 63.1 HOTA on the test set of MOT17 with 30 FPS running speed on a single V100 GPU.
 <p align="center"><img src="assets/teasing.png" width="400"/></p>
+
+## News
+* (2022.07) Our paper is accepted by ECCV 2022!
+* (2022.06) A [nice re-implementation](https://github.com/PaddlePaddle/PaddleDetection/tree/develop/configs/mot/bytetrack) by Baidu [PaddleDetection](https://github.com/PaddlePaddle/PaddleDetection)!
 
 ## Tracking performance
 ### Results on MOT challenge test set

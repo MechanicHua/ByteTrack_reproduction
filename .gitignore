@@ -134,8 +134,38 @@ docs/api
 *.pkl
 *.npy
 *.pth
+*.pth.tar
+*.pt
+*.t7
+*.h5
+*.tar
 *.onnx
 *.engine
 events.out.tfevents*
-pretrained
-YOLOX_outputs
+.vscode/
+
+# Large local datasets should never be committed.
+datasets/
+
+# By default, keep generated experiment outputs out of git.
+YOLO11_outputs/
+YOLOX_outputs/*
+
+# Keep the directory visible so selected checkpoints can be tracked with Git LFS.
+!YOLOX_outputs/
+!YOLOX_outputs/yolox_x_ablation/
+YOLOX_outputs/yolox_x_ablation/*
+!YOLOX_outputs/yolox_x_ablation/best_ckpt.pth.tar
+
+!YOLOX_outputs/yolox_x_mix_det/
+YOLOX_outputs/yolox_x_mix_det/*
+!YOLOX_outputs/yolox_x_mix_det/latest_ckpt.pth.tar
+
+!YOLOX_outputs/yolox_s_mix_det/
+YOLOX_outputs/yolox_s_mix_det/*
+!YOLOX_outputs/yolox_s_mix_det/best_ckpt.pth.tar
+
+# Keep pretrained directory ignored except for reproducibility-critical weights.
+pretrained/*
+
+YOLOX_outputs/
